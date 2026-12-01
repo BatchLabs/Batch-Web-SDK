@@ -17,6 +17,7 @@ export enum ProfileKeys {
   LegacyProbation = "probation",
   DeviceLanguage = "deviceLanguage",
   DeviceTimezone = "deviceTimezone",
+  SDKVersion = "sdkVersion",
   ProjectKey = "projectKey",
 }
 

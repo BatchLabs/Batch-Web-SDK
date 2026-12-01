@@ -274,6 +274,20 @@ describe("profile data helper", () => {
       expect([...(result.$add as Set<string>)]).toEqual(["b", "a", "c"]);
     });
 
+    it("cancels a pending removal of the same value (last call wins)", () => {
+      const original: PartialUpdateArrayObject = { $add: new Set(["x"]), $remove: new Set(["a", "b"]) };
+      const result = addToArray(["a"], original, false) as PartialUpdateArrayObject;
+
+      expect(result).toEqual({ $add: new Set(["x", "a"]), $remove: new Set(["b"]) });
+      expect(original.$remove).toEqual(new Set(["a", "b"]));
+    });
+
+    it("omits $remove once the cancellation empties it", () => {
+      const result = addToArray(["a"], { $remove: new Set(["a"]) }, false);
+      expect(result).toEqual({ $add: new Set(["a"]) });
+      expect(result).not.toHaveProperty("$remove");
+    });
+
     it("creates a new attribute for null or undefined", () => {
       expect(addToArray(["a"], null, false)).toEqual(new Set(["a"]));
       expect(addToArray(["a"], undefined, true)).toEqual(new Set(["a"]));
@@ -309,6 +323,20 @@ describe("profile data helper", () => {
 
       expect(result.$remove).toEqual(new Set(["c", "b"]));
       expect(original.$remove).toEqual(new Set(["c"]));
+    });
+
+    it("cancels a pending addition of the same value (last call wins)", () => {
+      const original: PartialUpdateArrayObject = { $add: new Set(["a", "b"]), $remove: new Set(["x"]) };
+      const result = removeFromArray(["a"], original, false) as PartialUpdateArrayObject;
+
+      expect(result).toEqual({ $add: new Set(["b"]), $remove: new Set(["x", "a"]) });
+      expect(original.$add).toEqual(new Set(["a", "b"]));
+    });
+
+    it("omits $add once the cancellation empties it", () => {
+      const result = removeFromArray(["a"], { $add: new Set(["a"]) }, false);
+      expect(result).toEqual({ $remove: new Set(["a"]) });
+      expect(result).not.toHaveProperty("$add");
     });
 
     it("applies last-wins dedup when removing duplicates across calls", () => {

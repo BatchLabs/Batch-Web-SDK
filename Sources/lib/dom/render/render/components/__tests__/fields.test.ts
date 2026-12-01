@@ -304,19 +304,19 @@ describe("form field components", () => {
 
   test("a payload minimum above the effective maximum is dropped instead of freezing the field", () => {
     const warn = jest.spyOn(Log, "warn").mockImplementation(() => undefined);
-    const { model, control, ctx } = renderField({ fieldType: "email", minMax: [200, 300] });
+    const { model, control, ctx } = renderField({ fieldType: "email", minMax: [300, 400] });
 
-    expect(model.configuration.minLength).toBe(200);
+    expect(model.configuration.minLength).toBe(300);
     expect(control.maxLength).toBe(Consts.EmailAddressMaxLength);
     expect(warn).toHaveBeenCalledWith(
       "Messaging",
-      '[form] field "email": minimum length 200 exceeds the effective maximum 128, minimum ignored'
+      '[form] field "email": minimum length 300 exceeds the effective maximum 256, minimum ignored'
     );
 
     control.value = `${"a".repeat(60)}@example.com`;
     expect(ctx.form?.validateAll()).toBe(true);
 
-    control.value = `${"a".repeat(130)}@example.com`;
+    control.value = `${"a".repeat(260)}@example.com`;
     expect(ctx.form?.validateAll()).toBe(false);
 
     warn.mockRestore();

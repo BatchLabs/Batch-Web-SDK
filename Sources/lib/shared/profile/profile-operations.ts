@@ -9,6 +9,7 @@ export enum ProfileDataOperation {
   SetRegion = "SET_REGION",
   SetEmail = "SET_EMAIL",
   SetEmailMarketingSubscriptionState = "SET_EMAIL_MARKETING_SUBSCRIPTION_STATE",
+  SetEmailOpenTrackingConsent = "SET_EMAIL_OPEN_TRACKING_CONSENT",
   SetTopicPreferences = "SET_TOPIC_PREFERENCES",
   AddToTopicPreferences = "ADD_TO_TOPIC_PREFERENCES",
   RemoveFromTopicPreferences = "REMOVE_FROM_TOPIC_PREFERENCES",
@@ -61,6 +62,12 @@ type SetEmailMarketingSubscriptionStateOperation = {
   value: string;
 };
 
+type SetEmailOpenTrackingConsentOperation = {
+  operation: ProfileDataOperation.SetEmailOpenTrackingConsent;
+  key: ProfileNativeAttributeType.EMAIL_OPEN_TRACKING_CONSENT;
+  value: string;
+};
+
 type SetTopicPreferencesOperation = {
   operation: ProfileDataOperation.SetTopicPreferences;
   key: ProfileNativeAttributeType.TOPIC_PREFERENCES;
@@ -84,6 +91,7 @@ export type IProfileNativeOperations =
   | SetRegionOperation
   | SetEmailOperation
   | SetEmailMarketingSubscriptionStateOperation
+  | SetEmailOpenTrackingConsentOperation
   | SetTopicPreferencesOperation
   | AddToTopicPreferencesOperation
   | RemoveFromTopicPreferencesOperation;

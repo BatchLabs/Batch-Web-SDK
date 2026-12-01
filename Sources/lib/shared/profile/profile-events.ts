@@ -21,9 +21,11 @@ export interface ProfileDataChangedParameters {
   /** No web editor writes it; declared because `withNativeAttributes` indexes this interface by every native key. */
   phone_number?: string | null;
   email_marketing?: string;
+  email_open_tracking_consent?: string;
   device_timezone?: string;
   device_language?: string;
   device_region?: string;
+  sdk_version?: string;
   language?: string | null;
   region?: string | null;
   topic_preferences?: Array<string> | PartialUpdateObject | null;
@@ -88,6 +90,10 @@ export class ProfileEventBuilder {
     if (timezone) {
       this.params["device_timezone"] = timezone;
     }
+    const sdkVersion = param[ProfileKeys.SDKVersion];
+    if (sdkVersion) {
+      this.params["sdk_version"] = sdkVersion;
+    }
     return this;
   }
 
@@ -95,8 +101,10 @@ export class ProfileEventBuilder {
     for (const native of nativeData) {
       switch (native.key) {
         case ProfileNativeAttributeType.EMAIL_MARKETING:
+        case ProfileNativeAttributeType.EMAIL_OPEN_TRACKING_CONSENT:
         case ProfileNativeAttributeType.DEVICE_LANGUAGE:
         case ProfileNativeAttributeType.DEVICE_TIMEZONE:
+        case ProfileNativeAttributeType.SDK_VERSION:
           if (native.value && isString(native.value)) {
             this.params[native.key] = native.value;
           }

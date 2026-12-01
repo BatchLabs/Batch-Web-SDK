@@ -1,4 +1,4 @@
-import { SDK_API_LVL } from "../../../config";
+import { SDK_API_LVL, SDK_VERSION } from "../../../config";
 import BatchError from "../batch-error";
 import { SystemKeys } from "./keys.system";
 import { IReadonlyParameterProvider } from "./parameters";
@@ -9,6 +9,9 @@ class SystemParameterProvider implements IReadonlyParameterProvider<string> {
       switch (key) {
         case SystemKeys.SDKAPILevel:
           resolve(SDK_API_LVL);
+          break;
+        case SystemKeys.SDKVersion:
+          resolve(SDK_VERSION);
           break;
         case SystemKeys.DeviceTimezone:
           resolve(SystemParameterProvider.getTimezone() || "");

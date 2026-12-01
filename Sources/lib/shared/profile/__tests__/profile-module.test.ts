@@ -8,6 +8,7 @@ import { ISerializableEvent } from "com.batch.shared/event/serializable-event";
 import { Delay } from "com.batch.shared/helpers/timed-promise";
 import { LocalEventBus } from "com.batch.shared/local-event-bus";
 import LocalSDKEvent from "com.batch.shared/local-sdk-events";
+import { Log } from "com.batch.shared/logger";
 import { ProbationManager } from "com.batch.shared/managers/probation-manager";
 import { ProfileKeys } from "com.batch.shared/parameters/keys.profile";
 import ParameterStore from "com.batch.shared/parameters/parameter-store";
@@ -15,9 +16,13 @@ import { IndexedDbMemoryMock } from "com.batch.shared/persistence/__mocks__/inde
 import { ProfilePersistence } from "com.batch.shared/persistence/profile";
 import { UserDataPersistence } from "com.batch.shared/persistence/user-data";
 import { ProfileAttributeEditor } from "com.batch.shared/profile/profile-attribute-editor";
+import { ProfileAttributeType } from "com.batch.shared/profile/profile-data-types";
 import { ProfileModule } from "com.batch.shared/profile/profile-module";
+import { ProfileDataOperation } from "com.batch.shared/profile/profile-operations";
 import { MockWebserviceExecutor } from "com.batch.shared/test-utils/mock-webservice-executor";
 import { IWebserviceExecutor } from "com.batch.shared/webservice/executor";
+
+import { SDK_VERSION } from "../../../../config";
 
 jest.mock("com.batch.shared/persistence/profile");
 jest.mock("com.batch.shared/persistence/user-data");
@@ -54,20 +59,20 @@ describe("Profile Module", () => {
   });
 
   describe("Profile Data Editor", () => {
-    it("ProfileDataChanged triggered when system param change", async () => {
-      const expectedLanguageTrackedEvent = expect.objectContaining({
+    it("ProfileDataChanged triggered once with every changed system param", async () => {
+      // On a fresh install the three watched params all change at once: they must be coalesced into a single event.
+      const expectedTrackedEvent = expect.objectContaining({
         name: InternalSDKEvent.ProfileDataChanged,
-        params: { device_language: "en-US" },
-      });
-      const expectedRegionTrackedEvent = expect.objectContaining({
-        name: InternalSDKEvent.ProfileDataChanged,
-        params: { device_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone },
+        params: {
+          device_language: "en-US",
+          device_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          sdk_version: SDK_VERSION,
+        },
       });
       const { eventTracker } = await initProfileModule();
       await Delay(300);
-      expect(eventTracker.track).toHaveBeenCalledTimes(2);
-      expect(eventTracker.track).toHaveBeenCalledWith(expectedLanguageTrackedEvent);
-      expect(eventTracker.track).toHaveBeenCalledWith(expectedRegionTrackedEvent);
+      expect(eventTracker.track).toHaveBeenCalledTimes(1);
+      expect(eventTracker.track).toHaveBeenCalledWith(expectedTrackedEvent);
     });
 
     it("ProfileDataChanged event NOT triggered when empty", async () => {
@@ -110,6 +115,34 @@ describe("Profile Module", () => {
       const expectedTrackedEvent = expect.objectContaining({
         name: InternalSDKEvent.ProfileDataChanged,
         params: { language: "fr", region: "FR", email_marketing: "subscribed", topic_preferences: ["sport", "boats"] },
+      });
+      expect(eventTracker.track).toHaveBeenCalledWith(expectedTrackedEvent);
+    });
+
+    it("ProfileDataChanged event carries email open tracking consent", async () => {
+      const { profileModule, eventTracker } = await initProfileModule();
+      const profile = await profileModule.get();
+      await profile.edit((editor: ProfileAttributeEditor) => {
+        editor.setEmailMarketingSubscription("subscribed");
+        editor.setEmailOpenTrackingConsent("denied");
+      });
+      const expectedTrackedEvent = expect.objectContaining({
+        name: InternalSDKEvent.ProfileDataChanged,
+        params: { email_marketing: "subscribed", email_open_tracking_consent: "denied" },
+      });
+      expect(eventTracker.track).toHaveBeenCalledWith(expectedTrackedEvent);
+    });
+
+    it("ProfileDataChanged event ignores an invalid email open tracking consent", async () => {
+      const { profileModule, eventTracker } = await initProfileModule();
+      const profile = await profileModule.get();
+      await profile.edit((editor: ProfileAttributeEditor) => {
+        editor.setLanguage("fr");
+        editor.setEmailOpenTrackingConsent("yes");
+      });
+      const expectedTrackedEvent = expect.objectContaining({
+        name: InternalSDKEvent.ProfileDataChanged,
+        params: { language: "fr" },
       });
       expect(eventTracker.track).toHaveBeenCalledWith(expectedTrackedEvent);
     });
@@ -314,6 +347,129 @@ describe("Profile Module", () => {
       expect(eventTracker.track).toHaveBeenCalledWith(expectedTrackedEvent);
     });
 
+    it("ProfileDataChanged - emptying an array set in the same editor deletes the attribute", async () => {
+      const { profileModule, eventTracker } = await initProfileModule();
+      const profile = await profileModule.get();
+      await profile.edit((editor: ProfileAttributeEditor) => {
+        editor.setAttribute("k", ["a"]);
+        editor.removeFromArray("k", ["a"]);
+      });
+      expect(eventTracker.track).toHaveBeenCalledWith(
+        expect.objectContaining({ name: InternalSDKEvent.ProfileDataChanged, params: { custom_attributes: { k: null } } })
+      );
+    });
+
+    it("ProfileDataChanged - remove attribute, add then remove the same item keeps the delete", async () => {
+      const { profileModule, eventTracker } = await initProfileModule();
+      const profile = await profileModule.get();
+      await profile.edit((editor: ProfileAttributeEditor) => {
+        editor.removeAttribute("k");
+        editor.addToArray("k", ["a"]);
+        editor.removeFromArray("k", ["a"]);
+      });
+      expect(eventTracker.track).toHaveBeenCalledWith(
+        expect.objectContaining({ name: InternalSDKEvent.ProfileDataChanged, params: { custom_attributes: { k: null } } })
+      );
+    });
+
+    it("ProfileDataChanged - removing an item from a removed attribute keeps the delete", async () => {
+      const { profileModule, eventTracker } = await initProfileModule();
+      const profile = await profileModule.get();
+      await profile.edit((editor: ProfileAttributeEditor) => {
+        editor.removeAttribute("k");
+        editor.removeFromArray("k", ["a"]);
+      });
+      expect(eventTracker.track).toHaveBeenCalledWith(
+        expect.objectContaining({ name: InternalSDKEvent.ProfileDataChanged, params: { custom_attributes: { k: null } } })
+      );
+    });
+
+    it("ProfileDataChanged - emptying a topic preferences set resets them", async () => {
+      // The server ignores an empty topic list, so emptying the set must send a reset.
+      const { profileModule, eventTracker } = await initProfileModule();
+      const profile = await profileModule.get();
+      await profile.edit((editor: ProfileAttributeEditor) => {
+        editor.setTopicPreferences(["sport"]);
+        editor.removeFromTopicPreferences(["sport"]);
+      });
+      expect(eventTracker.track).toHaveBeenCalledWith(
+        expect.objectContaining({ name: InternalSDKEvent.ProfileDataChanged, params: { topic_preferences: null } })
+      );
+    });
+
+    it("ProfileDataChanged - reset, add then remove the same topic keeps the reset", async () => {
+      const { profileModule, eventTracker } = await initProfileModule();
+      const profile = await profileModule.get();
+      await profile.edit((editor: ProfileAttributeEditor) => {
+        editor.setTopicPreferences(null);
+        editor.addToTopicPreferences(["sport"]);
+        editor.removeFromTopicPreferences(["sport"]);
+      });
+      expect(eventTracker.track).toHaveBeenCalledWith(
+        expect.objectContaining({ name: InternalSDKEvent.ProfileDataChanged, params: { topic_preferences: null } })
+      );
+    });
+
+    it("ProfileDataChanged - add then remove the same item keeps only the removal", async () => {
+      const { profileModule, eventTracker } = await initProfileModule();
+      const profile = await profileModule.get();
+      await profile.edit((editor: ProfileAttributeEditor) => {
+        editor.addToTopicPreferences(["a"]);
+        editor.removeFromTopicPreferences(["a"]);
+        editor.addToArray("k", ["a"]);
+        editor.removeFromArray("k", ["a"]);
+      });
+      expect(eventTracker.track).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: InternalSDKEvent.ProfileDataChanged,
+          params: {
+            topic_preferences: { $remove: ["a"] },
+            custom_attributes: { "k.a": { $remove: ["a"] } },
+          },
+        })
+      );
+    });
+
+    it("ProfileDataChanged - remove then add the same item keeps only the addition", async () => {
+      const { profileModule, eventTracker } = await initProfileModule();
+      const profile = await profileModule.get();
+      await profile.edit((editor: ProfileAttributeEditor) => {
+        editor.removeFromTopicPreferences(["a"]);
+        editor.addToTopicPreferences(["a"]);
+        editor.removeFromArray("k", ["a"]);
+        editor.addToArray("k", ["a"]);
+      });
+      expect(eventTracker.track).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: InternalSDKEvent.ProfileDataChanged,
+          params: {
+            topic_preferences: { $add: ["a"] },
+            custom_attributes: { "k.a": { $add: ["a"] } },
+          },
+        })
+      );
+    });
+
+    it("ProfileDataChanged - cancelling one added item leaves the others untouched", async () => {
+      const { profileModule, eventTracker } = await initProfileModule();
+      const profile = await profileModule.get();
+      await profile.edit((editor: ProfileAttributeEditor) => {
+        editor.addToTopicPreferences(["a", "b"]);
+        editor.removeFromTopicPreferences(["a"]);
+        editor.addToArray("k", ["a", "b"]);
+        editor.removeFromArray("k", ["a"]);
+      });
+      expect(eventTracker.track).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: InternalSDKEvent.ProfileDataChanged,
+          params: {
+            topic_preferences: { $add: ["b"], $remove: ["a"] },
+            custom_attributes: { "k.a": { $add: ["b"], $remove: ["a"] } },
+          },
+        })
+      );
+    });
+
     it("ProfileDataChanged - Add to array then re-set new attribute", async () => {
       const { profileModule, eventTracker } = await initProfileModule();
       const profile = await profileModule.get();
@@ -354,6 +510,50 @@ describe("Profile Module", () => {
         },
       });
       expect(eventTracker.track).toHaveBeenCalledWith(expectedTrackedEvent);
+    });
+
+    it("ProfileDataChanged - a non-string array item drops only that call", async () => {
+      const { profileModule, eventTracker } = await initProfileModule();
+      const profile = await profileModule.get();
+      await profile.edit((editor: ProfileAttributeEditor) => {
+        editor.setAttribute("untyped", ["a", 1]);
+        editor.setAttribute("typed", { type: ProfileAttributeType.ARRAY, value: ["a", 1] });
+        editor.addToArray("added", ["a", 1]);
+        editor.removeFromArray("removed", ["a", 1]);
+        editor.setAttribute("kept", "value");
+        editor.setLanguage("fr");
+      });
+      const expectedTrackedEvent = expect.objectContaining({
+        name: InternalSDKEvent.ProfileDataChanged,
+        params: {
+          custom_attributes: {
+            "kept.s": "value",
+          },
+          language: "fr",
+        },
+      });
+      expect(eventTracker.track).toHaveBeenCalledWith(expectedTrackedEvent);
+    });
+
+    it("ProfileDataChanged - a call on the editor after the callback is ignored with a warning", async () => {
+      const warn = jest.spyOn(Log, "warn");
+      const { profileModule, eventTracker } = await initProfileModule();
+      const profile = await profileModule.get();
+      let escapedEditor: ProfileAttributeEditor | undefined;
+      await profile.edit((editor: ProfileAttributeEditor) => {
+        editor.setAttribute("kept", "value");
+        escapedEditor = editor;
+      });
+      expect(() => escapedEditor?.setAttribute("late", "value")).not.toThrow();
+      expect(escapedEditor?.getOperations()).toEqual([
+        expect.objectContaining({ key: "kept", operation: ProfileDataOperation.SetAttribute }),
+      ]);
+      expect(warn).toHaveBeenCalledWith(
+        "Profile Attribute Editor",
+        expect.stringContaining("can't be used once the edit() callback has ended")
+      );
+      expect(eventTracker.track).toHaveBeenCalledTimes(1);
+      warn.mockRestore();
     });
 
     it("ProfileDataChanged triggered when payload is ~20 kB", async () => {
@@ -444,6 +644,40 @@ describe("Profile Module", () => {
         expect(eventTracker.track).toHaveBeenCalledWith(expectedTrackedEvent);
       });
 
+      it("ProfileDataChanged - setting topic preferences twice then adding keeps the addition", async () => {
+        const { profileModule, eventTracker } = await initProfileModule();
+        const profile = await profileModule.get();
+        await profile.edit((editor: ProfileAttributeEditor) => {
+          editor.setTopicPreferences(["a"]);
+          editor.setTopicPreferences(["b"]);
+          editor.addToTopicPreferences(["c"]);
+        });
+        const expectedTrackedEvent = expect.objectContaining({
+          name: InternalSDKEvent.ProfileDataChanged,
+          params: {
+            topic_preferences: ["b", "c"],
+          },
+        });
+        expect(eventTracker.track).toHaveBeenCalledWith(expectedTrackedEvent);
+      });
+
+      it("ProfileDataChanged - setting topic preferences twice then removing applies to the last set", async () => {
+        const { profileModule, eventTracker } = await initProfileModule();
+        const profile = await profileModule.get();
+        await profile.edit((editor: ProfileAttributeEditor) => {
+          editor.setTopicPreferences(["a", "b"]);
+          editor.setTopicPreferences(["b", "c"]);
+          editor.removeFromTopicPreferences(["b"]);
+        });
+        const expectedTrackedEvent = expect.objectContaining({
+          name: InternalSDKEvent.ProfileDataChanged,
+          params: {
+            topic_preferences: ["c"],
+          },
+        });
+        expect(eventTracker.track).toHaveBeenCalledWith(expectedTrackedEvent);
+      });
+
       it("ProfileDataChanged - set annd remove topic preferences", async () => {
         const { profileModule, eventTracker } = await initProfileModule();
         const profile = await profileModule.get();
@@ -452,12 +686,14 @@ describe("Profile Module", () => {
           editor.setTopicPreferences(["sport"]);
           editor.removeFromTopicPreferences(["sport"]);
         });
+        // Emptying the set sends a reset, since the server ignores an empty topic list
         const expectedTrackedEvent = expect.objectContaining({
           name: InternalSDKEvent.ProfileDataChanged,
           params: {
             custom_attributes: {
               "some_string.s": "mystring",
             },
+            topic_preferences: null,
           },
         });
         expect(eventTracker.track).toHaveBeenCalledWith(expectedTrackedEvent);
@@ -767,6 +1003,7 @@ describe("Profile Module", () => {
           params: expect.objectContaining({
             language: "de",
             region: "DE",
+            sdk_version: SDK_VERSION,
             custom_attributes: {
               "car.s": "BMW",
               "age.i": 32,

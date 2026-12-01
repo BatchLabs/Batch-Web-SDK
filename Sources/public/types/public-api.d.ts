@@ -172,8 +172,8 @@ export namespace BatchSDK {
      * _all_ of the changes described in the transaction will be rolled back, as if nothing happened.
      * See `https://doc.batch.com/developer/sdk/web/profile-data/attributes` for more info about the limits.
      *
-     * Escaping the editor instance is not supported: calling any method on it once your callback has ended _will_
-     * throw an exception.
+     * Escaping the editor instance is not supported: calling any method on it once your callback has ended logs a
+     * warning and does nothing.
      *
      * See `ProfileDataEditor`'s documentation for the methods available in the user data editor.
      *
@@ -215,6 +215,13 @@ export namespace BatchSDK {
      * @param state You can set it to subscribed or unsubscribed.
      */
     setEmailMarketingSubscription: (state: "subscribed" | "unsubscribed") => IProfileEditor;
+
+    /**
+     * The profile's consent to email open tracking.
+     *
+     * @param consent You can set it to granted or denied.
+     */
+    setEmailOpenTrackingConsent: (consent: "granted" | "denied") => IProfileEditor;
 
     /**
      * Set the profile topic preferences.

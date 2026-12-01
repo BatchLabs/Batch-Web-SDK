@@ -30,6 +30,7 @@ export function isNativeOperation(value: IProfileOperation): value is IProfileNa
     value.operation == ProfileDataOperation.SetRegion ||
     value.operation == ProfileDataOperation.SetEmail ||
     value.operation == ProfileDataOperation.SetEmailMarketingSubscriptionState ||
+    value.operation == ProfileDataOperation.SetEmailOpenTrackingConsent ||
     value.operation == ProfileDataOperation.SetTopicPreferences ||
     value.operation == ProfileDataOperation.AddToTopicPreferences ||
     value.operation == ProfileDataOperation.RemoveFromTopicPreferences

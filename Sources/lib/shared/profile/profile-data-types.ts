@@ -14,11 +14,13 @@ export enum ProfileAttributeType {
 export enum ProfileNativeAttributeType {
   EMAIL = "email",
   EMAIL_MARKETING = "email_marketing",
+  EMAIL_OPEN_TRACKING_CONSENT = "email_open_tracking_consent",
   PHONE_NUMBER = "phone_number",
   LANGUAGE = "language",
   REGION = "region",
   DEVICE_LANGUAGE = "device_language",
   DEVICE_TIMEZONE = "device_timezone",
+  SDK_VERSION = "sdk_version",
   TOPIC_PREFERENCES = "topic_preferences",
 }
 

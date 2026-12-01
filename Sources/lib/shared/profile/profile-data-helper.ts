@@ -4,6 +4,7 @@ import { isArray, isBoolean, isDate, isNumber, isSet, isString, isURL } from "co
 import { Log } from "com.batch.shared/logger";
 import {
   isPartialUpdateArrayObject,
+  PartialUpdateArrayObject,
   ProfileAttributeType,
   ProfileNullableStringArrayAttribute,
 } from "com.batch.shared/profile/profile-data-types";
@@ -196,6 +197,21 @@ export function validateUpdatedTopicPreferences(topics: ProfileNullableStringArr
 }
 
 /**
+ * Removes `values` from one side of a partial update, in place. A side left
+ * empty is deleted, so it is omitted from the payload rather than sent as `[]`.
+ */
+function dropFromPartialUpdate(update: PartialUpdateArrayObject, side: "$add" | "$remove", values: string[]): void {
+  const pending = update[side];
+  if (!pending) {
+    return;
+  }
+  values.forEach(pending.delete, pending);
+  if (pending.size === 0) {
+    delete update[side];
+  }
+}
+
+/**
  * Helper method to add values to an array attribute.
  *
  * There are many scenarios to handle:
@@ -222,6 +238,8 @@ export function addToArray(
   // Case: Array attribute already exists and is a Partial Update object ($add/$remove)
   else if (targetAttribute && isPartialUpdateArrayObject(targetAttribute)) {
     const updatedAttribute = deepClone(targetAttribute);
+    // Last call wins: adding a value cancels a pending removal of that same value.
+    dropFromPartialUpdate(updatedAttribute, "$remove", values);
     if (updatedAttribute.$add) {
       updatedAttribute.$add = new Set(deduplicateKeepLast(Array.from(updatedAttribute.$add).concat(values)));
     } else {
@@ -266,7 +284,8 @@ export function removeFromArray(
     values.forEach(updatedAttribute.delete, updatedAttribute);
     if (updatedAttribute.size === 0) {
       // Return null to delete the attribute on MEP since the attribute is empty.
-      // But return undefined on the CEP to ignore the operation.
+      // On the CEP, return undefined and let the caller decide: a custom attribute
+      // becomes a delete, topic preferences drop the operation.
       return compatModeEnabled ? null : undefined;
     }
     return updatedAttribute;
@@ -274,6 +293,8 @@ export function removeFromArray(
   // Case: Array attribute already exists and is a Partial Update object ($add/$remove)
   else if (targetAttribute && isPartialUpdateArrayObject(targetAttribute)) {
     const updatedAttribute = deepClone(targetAttribute);
+    // Last call wins: removing a value cancels a pending addition of that same value.
+    dropFromPartialUpdate(updatedAttribute, "$add", values);
     if (updatedAttribute.$remove) {
       updatedAttribute.$remove = new Set(deduplicateKeepLast(Array.from(updatedAttribute.$remove).concat(values)));
     } else {
@@ -376,6 +397,10 @@ export function convertValueProfileAttribute(
     case ProfileAttributeType.BOOLEAN: {
       if (isBoolean(value)) {
         return Boolean(value);
+      }
+      // The public typings accept a number: 0 is false, any other finite number is true.
+      if (isNumber(value) && Number.isFinite(Number(value))) {
+        return Number(value) !== 0;
       }
       Log.warn(
         logModuleName,

@@ -16,7 +16,7 @@ export const Consts = {
   MaxProfileArrayItems: 25,
   MaxProfileArrayItemsCompat: 50,
   MaxProfileArrayAttributesCount: 15,
-  EmailAddressMaxLength: 128,
+  EmailAddressMaxLength: 256,
   EmailAddressRegexp: /^[^@]+@[A-z0-9\-.]+\.[A-z0-9]+$/,
   PhoneNumberRegexp: /^\+\d{1,15}$/,
   TopicPreferenceMaxLength: 300,

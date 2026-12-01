@@ -29,23 +29,55 @@ export default class ParameterStore implements IParameterStore {
 
   public constructor(p: IProviderInstances) {
     this.providers = p;
-    void this.systemParameterMayHaveChanged(SystemKeys.DeviceLanguage);
-    void this.systemParameterMayHaveChanged(SystemKeys.DeviceTimezone);
+    // Watched system parameters drive _PROFILE_DATA_CHANGED, which only the page runtime tracks
+    // (ProfileModule subscribes there). In the service worker no one listens, so persisting+acknowledging
+    // the new value there would make the page later see no change and never report it — skip it off-page.
+    if (typeof document !== "undefined") {
+      void this.emitChangedWatchedSystemParameters();
+    }
   }
 
   /**
-   * Check if the device system parameter has changed since the last time we get it
-   * @param key System parameter key
+   * Persist every watched system parameter that changed and emit a single SystemParameterChanged
+   * event carrying only those changes.
    * @private
    */
-  private async systemParameterMayHaveChanged(key: SystemWatchedParameter): Promise<void> {
-    const profileKey = systemWatchedParameterBinder[key];
-    const currentValue = await this.getParameterValue(key);
-    const oldValue = await this.getParameterValue(profileKey);
-    if (oldValue !== currentValue) {
-      await this.setParameterValue(profileKey, currentValue as NonNullable<unknown>);
-      LocalEventBus.emit(LocalSDKEvent.SystemParameterChanged, { [profileKey]: currentValue }, false);
+  private async emitChangedWatchedSystemParameters(): Promise<void> {
+    const watchedKeys = Object.keys(systemWatchedParameterBinder) as SystemWatchedParameter[];
+    const changes = await Promise.all(watchedKeys.map(key => this.persistWatchedParameterIfChanged(key)));
+
+    const params: { [profileKey: string]: string | null } = {};
+    for (const change of changes) {
+      if (change) {
+        params[change.profileKey] = change.value;
+      }
     }
+
+    if (Object.keys(params).length > 0) {
+      LocalEventBus.emit(LocalSDKEvent.SystemParameterChanged, params, false);
+    }
+  }
+
+  /**
+   * Persist a watched system parameter when its value changed, returning what was persisted.
+   * Returns null when unchanged, or when the write failed — left unpersisted so the next boot retries it.
+   * @private
+   */
+  private async persistWatchedParameterIfChanged(
+    key: SystemWatchedParameter
+  ): Promise<{ profileKey: ProfileKeys; value: string | null } | null> {
+    const profileKey = systemWatchedParameterBinder[key];
+    const [currentValue, oldValue] = await Promise.all([this.getParameterValue<string>(key), this.getParameterValue<string>(profileKey)]);
+    if (oldValue === currentValue) {
+      return null;
+    }
+
+    try {
+      await this.setParameterValue(profileKey, currentValue as NonNullable<unknown>);
+    } catch {
+      return null;
+    }
+    return { profileKey, value: currentValue };
   }
 
   /**

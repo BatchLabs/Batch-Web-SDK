@@ -20,6 +20,19 @@ import { BatchSDK } from "../../../public/types/public-api";
 const logModuleName = "Profile Attribute Editor";
 
 const allowedSubscriptions = new Set(["subscribed", "unsubscribed"]);
+const allowedOpenTrackingConsents = new Set(["granted", "denied"]);
+
+/**
+ * Checks that every item of an array value is a string, and logs a warning naming `key` otherwise.
+ * Runs before the items are lowercased, so a non-string item drops only the call that carries it.
+ */
+function hasOnlyStringItems(value: unknown[], key: string): value is string[] {
+  if (value.every(isString)) {
+    return true;
+  }
+  Log.warn(logModuleName, `Array of string attributes must only have values of type String. Ignoring attribute ${key}`);
+  return false;
+}
 
 /**
  * Batch profile attribute editor
@@ -77,6 +90,14 @@ export class ProfileAttributeEditor implements BatchSDK.IProfileDataEditor {
    * @param operation IOperation
    */
   private _enqueueOperation(operation: IProfileOperation): void {
+    if (!this._usable) {
+      // The operations were already sent: a late call would be lost without a trace.
+      Log.warn(
+        logModuleName,
+        `The profile editor can't be used once the edit() callback has ended. Ignoring operation: ${operation.operation}.`
+      );
+      return;
+    }
     this._operationQueue.push(operation);
   }
 
@@ -177,6 +198,25 @@ export class ProfileAttributeEditor implements BatchSDK.IProfileDataEditor {
   }
 
   /**
+   * Set the profile consent to email open tracking.
+   *
+   * @param consent State of the consent
+   * @return This object instance, for method chaining.
+   */
+  public setEmailOpenTrackingConsent(consent: "granted" | "denied"): ProfileAttributeEditor {
+    if (!allowedOpenTrackingConsents.has(consent)) {
+      Log.warn(logModuleName, `Invalid email open tracking consent, ignoring.`);
+      return this;
+    }
+    this._enqueueOperation({
+      operation: ProfileDataOperation.SetEmailOpenTrackingConsent,
+      key: ProfileNativeAttributeType.EMAIL_OPEN_TRACKING_CONSENT,
+      value: consent,
+    });
+    return this;
+  }
+
+  /**
    * Set the profile topic preferences.
    * @param topics Array of strings
    * @return This object instance, for method chaining.
@@ -268,11 +308,11 @@ export class ProfileAttributeEditor implements BatchSDK.IProfileDataEditor {
         Log.warn(logModuleName, `value cannot be undefined or null. Ignoring attribute ${key}.`);
         return this;
       }
-      // The editor stores array members lowercased, as it does for an untyped array; the shared conversion keeps case.
       const type: ProfileAttributeType | BatchSDK.ProfileAttributeType = value.type;
-      const members =
-        type === ProfileAttributeType.ARRAY && isArray(value.value) ? value.value.map(val => val.toLocaleLowerCase()) : value.value;
-      const userAttributeValueConverted = convertValueProfileAttribute(key, value.type, members);
+      if (type === ProfileAttributeType.ARRAY && isArray(value.value) && !hasOnlyStringItems(value.value, key)) {
+        return this;
+      }
+      const userAttributeValueConverted = convertValueProfileAttribute(key, value.type, value.value);
       if (userAttributeValueConverted === undefined) {
         return this;
       }
@@ -329,6 +369,10 @@ export class ProfileAttributeEditor implements BatchSDK.IProfileDataEditor {
       return this;
     }
 
+    if (!hasOnlyStringItems(value, key)) {
+      return this;
+    }
+
     const deduped = deduplicateKeepLast(value);
     if (!isValidStringArrayValue(deduped, key)) {
       return this;
@@ -359,6 +403,10 @@ export class ProfileAttributeEditor implements BatchSDK.IProfileDataEditor {
 
     if (!isArray(value)) {
       Log.warn(logModuleName, `Value must be an array of string. Ignoring attribute ${key}`);
+      return this;
+    }
+
+    if (!hasOnlyStringItems(value, key)) {
       return this;
     }
 
@@ -434,8 +482,10 @@ export class ProfileAttributeEditor implements BatchSDK.IProfileDataEditor {
       return userAttribute;
     }
     if (isArray(value)) {
-      const lowercased = value.map(val => val.toLocaleLowerCase());
-      const deduped = deduplicateKeepLast(lowercased);
+      if (!hasOnlyStringItems(value, key)) {
+        return;
+      }
+      const deduped = deduplicateKeepLast(value);
       if (!isValidStringArrayValue(deduped, key)) {
         return;
       }

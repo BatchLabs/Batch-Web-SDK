@@ -115,7 +115,6 @@ export class ProfileModule implements BatchSDK.IProfile {
    * @param param New system parameter
    * @private
    */
-  //FIXME: debounce to send only one event ?
   private async onSystemParameterChanged(param: { [key: string]: string }): Promise<void> {
     Log.debug(logModuleName, "System parameter has changed", param);
     const event = new ProfileEventBuilder().withSystemParameters(param).build();
@@ -340,6 +339,7 @@ export class ProfileModule implements BatchSDK.IProfile {
     const store = await this.getParameterStore();
     const deviceLanguage = await store.getParameterValue<string>(SystemKeys.DeviceLanguage);
     const deviceTimezone = await store.getParameterValue<string>(SystemKeys.DeviceTimezone);
+    const sdkVersion = await store.getParameterValue<string>(SystemKeys.SDKVersion);
     const userLanguage = await store.getParameterValue<string>(ProfileKeys.UserLanguage);
     const userRegion = await store.getParameterValue<string>(ProfileKeys.UserRegion);
     const customAttributes = await this.userDataStorage.getAttributes();
@@ -353,6 +353,10 @@ export class ProfileModule implements BatchSDK.IProfile {
         {
           key: ProfileNativeAttributeType.DEVICE_TIMEZONE,
           value: deviceTimezone,
+        },
+        {
+          key: ProfileNativeAttributeType.SDK_VERSION,
+          value: sdkVersion,
         },
         {
           key: ProfileNativeAttributeType.LANGUAGE,

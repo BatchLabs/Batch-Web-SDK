@@ -35,7 +35,11 @@ describe("Profile data editor", () => {
         })
         .setAttribute("exist", {
           type: ProfileAttributeType.BOOLEAN,
-          value: 1,
+          value: "true",
+        })
+        .setAttribute("exist", {
+          type: ProfileAttributeType.BOOLEAN,
+          value: Infinity,
         })
         .setAttribute("array", {
           type: ProfileAttributeType.ARRAY,
@@ -60,6 +64,36 @@ describe("Profile data editor", () => {
       const operations = editor.getOperations();
 
       expect(operations).toEqual([]);
+    });
+
+    it("converts a number given for a typed BOOLEAN attribute", () => {
+      const editor = new ProfileAttributeEditor(false);
+      editor
+        .setAttribute("one", { type: ProfileAttributeType.BOOLEAN, value: 1 })
+        .setAttribute("zero", { type: ProfileAttributeType.BOOLEAN, value: 0 })
+        .setAttribute("negative", { type: ProfileAttributeType.BOOLEAN, value: -2.5 });
+
+      expect(editor.getOperations()).toEqual([
+        { key: "one", operation: ProfileDataOperation.SetAttribute, type: ProfileAttributeType.BOOLEAN, value: true },
+        { key: "zero", operation: ProfileDataOperation.SetAttribute, type: ProfileAttributeType.BOOLEAN, value: false },
+        { key: "negative", operation: ProfileDataOperation.SetAttribute, type: ProfileAttributeType.BOOLEAN, value: true },
+      ]);
+    });
+
+    it("ignores only the calls with a non-string array item", () => {
+      const editor = new ProfileAttributeEditor(false);
+      expect(() =>
+        editor
+          .setAttribute("untyped", ["a", 1])
+          .setAttribute("typed", { type: ProfileAttributeType.ARRAY, value: ["a", null] })
+          .addToArray("added", ["a", 1])
+          .removeFromArray("removed", ["a", {}])
+          .setAttribute("kept", ["B"])
+      ).not.toThrow();
+
+      expect(editor.getOperations()).toEqual([
+        { key: "kept", operation: ProfileDataOperation.SetAttribute, type: ProfileAttributeType.ARRAY, value: new Set(["B"]) },
+      ]);
     });
 
     it("accepts 26 identical values in addToArray / removeFromArray after dedup", () => {
@@ -139,15 +173,19 @@ describe("Profile data editor", () => {
       ]);
     });
 
-    it("stores a set array lowercased, typed or not, merging members that differ only by case", () => {
+    it("keeps the case of array values, typed or not, as Android and iOS do", () => {
       const editor = new ProfileAttributeEditor(false);
       editor
         .setAttribute("sports", { type: ProfileAttributeType.ARRAY, value: ["Foot", "foot", "Golf"] })
-        .setAttribute("os", ["Linux", "linux"]);
+        .setAttribute("os", ["Linux", "linux"])
+        .addToArray("tags", ["Foo"])
+        .removeFromArray("tags", ["Bar"]);
 
       expect(editor.getOperations()).toEqual([
-        { key: "sports", operation: "SET_ATTRIBUTE", value: new Set(["foot", "golf"]), type: ProfileAttributeType.ARRAY },
-        { key: "os", operation: "SET_ATTRIBUTE", value: new Set(["linux"]), type: ProfileAttributeType.ARRAY },
+        { key: "sports", operation: "SET_ATTRIBUTE", value: new Set(["Foot", "foot", "Golf"]), type: ProfileAttributeType.ARRAY },
+        { key: "os", operation: "SET_ATTRIBUTE", value: new Set(["Linux", "linux"]), type: ProfileAttributeType.ARRAY },
+        { key: "tags", operation: "ADD_TO_ARRAY", value: ["Foo"] },
+        { key: "tags", operation: "REMOVE_FROM_ARRAY", value: ["Bar"] },
       ]);
     });
   });
@@ -181,6 +219,21 @@ describe("Profile data editor", () => {
         editor.setEmailAddress("test@batch.com.");
         expect(editor.getOperations()).toEqual([]);
       });
+
+      it("accepts an email of up to 256 characters", () => {
+        const domain = "@batch.com";
+        const editor = new ProfileAttributeEditor(true);
+        const longest = `${"a".repeat(256 - domain.length)}${domain}`;
+        editor.setEmailAddress(longest);
+        editor.setEmailAddress(`a${longest}`);
+        expect(editor.getOperations()).toEqual([
+          {
+            operation: ProfileDataOperation.SetEmail,
+            key: ProfileNativeAttributeType.EMAIL,
+            value: longest,
+          },
+        ]);
+      });
     });
 
     describe("Email Marketing Subscription", () => {
@@ -199,6 +252,38 @@ describe("Profile data editor", () => {
       it("Invalid email marketing subscription", () => {
         const editor = new ProfileAttributeEditor(true);
         editor.setEmailMarketingSubscription("subscribe");
+        expect(editor.getOperations()).toEqual([]);
+      });
+    });
+
+    describe("Email Open Tracking Consent", () => {
+      it.each(["granted", "denied"])("Valid email open tracking consent: %s", consent => {
+        const editor = new ProfileAttributeEditor(true);
+        editor.setEmailOpenTrackingConsent(consent);
+        expect(editor.getOperations()).toEqual([
+          {
+            operation: ProfileDataOperation.SetEmailOpenTrackingConsent,
+            key: ProfileNativeAttributeType.EMAIL_OPEN_TRACKING_CONSENT,
+            value: consent,
+          },
+        ]);
+      });
+
+      it("Email open tracking consent does not require a logged profile", () => {
+        const editor = new ProfileAttributeEditor(false);
+        editor.setEmailOpenTrackingConsent("granted");
+        expect(editor.getOperations()).toEqual([
+          {
+            operation: ProfileDataOperation.SetEmailOpenTrackingConsent,
+            key: ProfileNativeAttributeType.EMAIL_OPEN_TRACKING_CONSENT,
+            value: "granted",
+          },
+        ]);
+      });
+
+      it.each(["GRANTED", "grant", "", null, undefined, true])("Invalid email open tracking consent: %p", consent => {
+        const editor = new ProfileAttributeEditor(true);
+        editor.setEmailOpenTrackingConsent(consent);
         expect(editor.getOperations()).toEqual([]);
       });
     });

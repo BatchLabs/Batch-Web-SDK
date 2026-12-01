@@ -249,3 +249,40 @@ describe("User data: Attributes", () => {
     );
   });
 });
+
+describe("User data: array value case", () => {
+  const operations: IProfileOperation[] = [
+    { operation: ProfileDataOperation.SetAttribute, key: "Sports", type: ProfileAttributeType.ARRAY, value: new Set(["Foot", "Golf"]) },
+    { operation: ProfileDataOperation.RemoveFromArray, key: "sports", value: ["foot"] },
+    { operation: ProfileDataOperation.AddToArray, key: "tags", value: ["Foo"] },
+    { operation: ProfileDataOperation.RemoveFromArray, key: "tags", value: ["Bar"] },
+  ];
+
+  it("keeps the case of array values in the profile data model", async () => {
+    const userDataWriter = new ProfileDataWriter(false);
+    expect(await userDataWriter.applyCustomOperations(operations)).toEqual({
+      sports: { type: ProfileAttributeType.ARRAY, value: new Set(["Foot", "Golf"]) },
+      tags: { type: ProfileAttributeType.ARRAY, value: { $add: new Set(["Foo"]), $remove: new Set(["Bar"]) } },
+    });
+  });
+
+  it("lowercases array values in the install data model (MEP), as the native SDKs do for tags", async () => {
+    const userDataWriter = new ProfileDataWriter(true);
+    expect(await userDataWriter.applyCustomOperations(operations)).toEqual({
+      sports: { type: ProfileAttributeType.ARRAY, value: new Set(["golf"]) },
+      tags: { type: ProfileAttributeType.ARRAY, value: new Set(["foo"]) },
+    });
+  });
+
+  it("validates MEP array values after lowercasing them, since lowercasing can lengthen a value", async () => {
+    // 64 characters, the MEP limit, that become 128 once lowercased.
+    const value = "\u0130".repeat(Consts.AttributeStringMaxLengthMEP);
+    const userDataWriter = new ProfileDataWriter(true);
+    expect(
+      await userDataWriter.applyCustomOperations([
+        { operation: ProfileDataOperation.SetAttribute, key: "tags", type: ProfileAttributeType.ARRAY, value: new Set([value]) },
+        { operation: ProfileDataOperation.AddToArray, key: "added", value: [value] },
+      ])
+    ).toEqual({});
+  });
+});

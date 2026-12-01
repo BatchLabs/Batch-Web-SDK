@@ -1,6 +1,7 @@
 // @ts-nocheck
 
 import { InternalSDKEvent } from "com.batch.shared/event/event-names";
+import { ProfileKeys } from "com.batch.shared/parameters/keys.profile";
 import { ProfileAttributeType, ProfileCustomDataAttributes, ProfileNativeDataAttribute } from "com.batch.shared/profile/profile-data-types";
 import { ProfileEventBuilder } from "com.batch.shared/profile/profile-events";
 
@@ -91,6 +92,16 @@ describe("Profile events", () => {
         },
       });
     });
+    it("Test event carries sdk_version as a native attribute", () => {
+      const event = new ProfileEventBuilder().withNativeAttributes([{ key: "sdk_version", value: "5.2.0" }]).build();
+      expect(event.name).toEqual(InternalSDKEvent.ProfileDataChanged);
+      expect(event.params).toEqual({ sdk_version: "5.2.0" });
+    });
+    it("Test event carries sdk_version from system parameters", () => {
+      const event = new ProfileEventBuilder().withSystemParameters({ [ProfileKeys.SDKVersion]: "5.2.0" }).build();
+      expect(event.name).toEqual(InternalSDKEvent.ProfileDataChanged);
+      expect(event.params).toEqual({ sdk_version: "5.2.0" });
+    });
     it("Test event with all attributes", () => {
       const event = new ProfileEventBuilder().withCustomAttributes(customs).withNativeAttributes(natives).build();
       expect(event.name).toEqual(InternalSDKEvent.ProfileDataChanged);
@@ -111,6 +122,15 @@ describe("Profile events", () => {
           "interests.a": ["sport", "cars"],
         },
       });
+    });
+    it.each(["granted", "denied"])("Test event with email open tracking consent: %s", consent => {
+      const event = new ProfileEventBuilder().withNativeAttributes([{ key: "email_open_tracking_consent", value: consent }]).build();
+      expect(event.name).toEqual(InternalSDKEvent.ProfileDataChanged);
+      expect(event.params).toEqual({ email_open_tracking_consent: consent });
+    });
+    it("Test event without email open tracking consent omits the key", () => {
+      const event = new ProfileEventBuilder().withNativeAttributes(natives).build();
+      expect(event.params).not.toHaveProperty("email_open_tracking_consent");
     });
   });
 });
