@@ -430,8 +430,7 @@ export class ProfileAttributeEditor implements BatchSDK.IProfileDataEditor {
       return userAttribute;
     }
     if (isArray(value)) {
-      const lowercased = (value as string[]).map(val => val.toLocaleLowerCase());
-      const deduped = deduplicateKeepLast(lowercased);
+      const deduped = deduplicateKeepLast(value as string[]);
       if (!isValidStringArrayValue(deduped, key)) {
         return;
       }
@@ -551,8 +550,7 @@ export class ProfileAttributeEditor implements BatchSDK.IProfileDataEditor {
           Log.warn(logModuleName, `Invalid attribute value for the ARRAY type. Must be an array of strings. Ignoring attribute ${key}.`);
           return;
         }
-        const lowercased = (userAttribute.value as string[]).map((val: string) => val.toLocaleLowerCase());
-        const deduped = deduplicateKeepLast(lowercased);
+        const deduped = deduplicateKeepLast(userAttribute.value as string[]);
         if (!isValidStringArrayValue(deduped, key)) {
           return;
         }

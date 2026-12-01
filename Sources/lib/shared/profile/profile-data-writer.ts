@@ -75,12 +75,12 @@ export default class ProfileDataWriter {
               );
               continue;
             }
-            if (
-              this.compatModeEnabled &&
-              op.type === ProfileAttributeType.ARRAY &&
-              isSet(op.value) &&
-              isMEPAttributeStringArrayNotValid(Array.from(op.value))
-            ) {
+            // Normalize before validating: lowercasing can lengthen a value ("İ" becomes "i̇").
+            const value =
+              op.type === ProfileAttributeType.ARRAY && isSet(op.value)
+                ? new Set(this.normalizeArrayValues(Array.from(op.value)))
+                : op.value;
+            if (this.compatModeEnabled && isSet(value) && isMEPAttributeStringArrayNotValid(Array.from(value))) {
               Log.warn(
                 "User",
                 `String array attributes must only have values of type String 
@@ -89,15 +89,12 @@ export default class ProfileDataWriter {
               );
               continue;
             }
-            this.customAttributes[key] = {
-              value: op.value,
-              type: op.type,
-            };
+            this.customAttributes[key] = { value, type: op.type };
           }
           break;
         case ProfileDataOperation.AddToArray:
           {
-            const values = op.value.map(val => this.normalizeAttributeName(val));
+            const values = this.normalizeArrayValues(op.value);
             const targetAttribute = this.customAttributes[key];
             const targetValue = targetAttribute?.value;
             if (this.compatModeEnabled && isMEPAttributeStringArrayNotValid(values)) {
@@ -119,7 +116,7 @@ export default class ProfileDataWriter {
           break;
         case ProfileDataOperation.RemoveFromArray:
           {
-            const values = op.value.map(val => this.normalizeAttributeName(val));
+            const values = this.normalizeArrayValues(op.value);
             const targetAttribute = this.customAttributes[key];
             const targetValue = targetAttribute?.value;
 
@@ -134,11 +131,9 @@ export default class ProfileDataWriter {
             }
             if (isProfileNullableStringArrayAttribute(targetValue)) {
               const updatedArray = removeFromArray(values, targetValue, this.compatModeEnabled);
-              if (updatedArray === undefined) {
-                // Array is empty, we just delete the attribute.
-                delete this.customAttributes[key];
-              } else if (updatedArray === null) {
-                // Array has been explicitly removed, we set the type to avoid unsuffixed key.
+              if (updatedArray === undefined || updatedArray === null) {
+                // Array was explicitly removed, or a full set was emptied: both delete the attribute.
+                // The UNKNOWN type keeps the key unsuffixed.
                 this.customAttributes[key] = {
                   type: ProfileAttributeType.UNKNOWN,
                   value: null,
@@ -253,8 +248,9 @@ export default class ProfileDataWriter {
                       );
                     }
                   } else {
-                    // Array is empty, we just remove the attribute.
-                    this.nativeAttributes.splice(this.nativeAttributes.indexOf(topicPreferences), 1);
+                    // The set was emptied. The server ignores an empty topic list, so send a reset
+                    // instead, or the previous topics would stay.
+                    topicPreferences.value = null;
                   }
                 }
               } else {
@@ -266,16 +262,16 @@ export default class ProfileDataWriter {
             }
             break;
           default:
-            if (isArray(operation.value)) {
-              this.nativeAttributes.push({
-                key: operation.key,
-                value: new Set(operation.value),
-              });
-            } else {
-              this.nativeAttributes.push({
-                key: operation.key,
-                value: operation.value,
-              });
+            {
+              const value = isArray(operation.value) ? new Set(operation.value) : operation.value;
+              // A set replaces the previous entry for its key: add/remove update the first entry
+              // they find, so a second entry would make them edit a value that is never sent.
+              const existing = this.nativeAttributes.find(attr => attr.key === operation.key);
+              if (existing) {
+                existing.value = value;
+              } else {
+                this.nativeAttributes.push({ key: operation.key, value });
+              }
             }
             break;
         }
@@ -293,6 +289,14 @@ export default class ProfileDataWriter {
    */
   private normalizeAttributeName(attributeName: string): string {
     return attributeName.toLowerCase();
+  }
+
+  /**
+   * Profile array values keep their case, as on Android and iOS.
+   * The install data model (MEP) stores them as tags, which the native SDKs lowercase.
+   */
+  private normalizeArrayValues(values: string[]): string[] {
+    return this.compatModeEnabled ? values.map(val => val.toLowerCase()) : values;
   }
 
   /**

@@ -129,6 +129,22 @@ describe("Profile data editor", () => {
         { key: "bio", operation: "REMOVE_FROM_ARRAY", value: ["fruits", "vegetables"] },
       ]);
     });
+
+    it("keeps the case of array values, typed or not, as Android and iOS do", () => {
+      const editor = new ProfileAttributeEditor(false);
+      editor
+        .setAttribute("sports", { type: ProfileAttributeType.ARRAY, value: ["Foot", "foot", "Golf"] })
+        .setAttribute("os", ["Linux", "linux"])
+        .addToArray("tags", ["Foo"])
+        .removeFromArray("tags", ["Bar"]);
+
+      expect(editor.getOperations()).toEqual([
+        { key: "sports", operation: "SET_ATTRIBUTE", value: new Set(["Foot", "foot", "Golf"]), type: ProfileAttributeType.ARRAY },
+        { key: "os", operation: "SET_ATTRIBUTE", value: new Set(["Linux", "linux"]), type: ProfileAttributeType.ARRAY },
+        { key: "tags", operation: "ADD_TO_ARRAY", value: ["Foo"] },
+        { key: "tags", operation: "REMOVE_FROM_ARRAY", value: ["Bar"] },
+      ]);
+    });
   });
   describe("Native attributes", () => {
     describe("Email ", () => {
@@ -159,6 +175,21 @@ describe("Profile data editor", () => {
         expect(editor.getOperations()).toEqual([]);
         editor.setEmailAddress("test@batch.com.");
         expect(editor.getOperations()).toEqual([]);
+      });
+
+      it("accepts an email of up to 256 characters", () => {
+        const domain = "@batch.com";
+        const editor = new ProfileAttributeEditor(true);
+        const longest = `${"a".repeat(256 - domain.length)}${domain}`;
+        editor.setEmailAddress(longest);
+        editor.setEmailAddress(`a${longest}`);
+        expect(editor.getOperations()).toEqual([
+          {
+            operation: ProfileDataOperation.SetEmail,
+            key: ProfileNativeAttributeType.EMAIL,
+            value: longest,
+          },
+        ]);
       });
     });
 
