@@ -1,16 +1,4 @@
 {
-  "scripts" : {
-    "build" : "yarn type-check && yarn build-webpack",
-    "doc" : "cd public\/types\/ && node ..\/..\/scripts\/typedoc-ts6.mjs --tsconfig ..\/..\/tsconfig.typedoc.json --out ..\/..\/..\/web-api-reference --name \"Batch SDK - Web\" --readme ..\/..\/documentation_public_readme.md --excludeExternals --excludePrivate .\/*.d.ts",
-    "test" : "jest",
-    "lint" : "oxlint --config .oxlintrc.json --type-aware",
-    "type-check" : "tsc --build && tsc -p src\/lib\/shared\/tsconfig.json && tsc -p src\/lib\/dom\/tsconfig.json && tsc -p src\/lib\/worker\/tsconfig.json",
-    "\/\/" : "All scripts here are overwritten for the open source release. Edit public_repo_skeleton\/package.overlay.json5 if you need to edit scripts part of the OSS release.",
-    "lint:report" : "oxlint --config .oxlintrc.json --type-aware -f json"
-  },
-  "majorVersion" : "5",
-  "packageManager" : "yarn@3.2.0",
-  "license" : "Proprietary",
   "devDependencies" : {
     "@stryker-mutator\/core" : "^9.6.1",
     "fake-indexeddb" : "^6.2.5",
@@ -24,10 +12,8 @@
     "acorn" : "^8.17.0",
     "oxfmt" : "^0.66.0"
   },
-  "engines" : {
-    "node" : "^24 || ^26"
-  },
-  "version" : "5.2.0",
+  "packageManager" : "yarn@3.2.0",
+  "license" : "Proprietary",
   "dependencies" : {
     "express" : "^4.22.3",
     "webpack" : "^5.110.3",
@@ -51,10 +37,24 @@
     "jest-environment-jsdom" : "^30.4.1",
     "webpack-hot-middleware" : "^2.25.0"
   },
-  "main" : "index.js",
+  "scripts" : {
+    "build" : "yarn type-check && yarn build-webpack",
+    "doc" : "cd public\/types\/ && node ..\/..\/scripts\/typedoc-ts6.mjs --tsconfig ..\/..\/tsconfig.typedoc.json --out ..\/..\/..\/web-api-reference --name \"Batch SDK - Web\" --readme ..\/..\/documentation_public_readme.md --excludeExternals --excludePrivate .\/*.d.ts",
+    "test" : "jest",
+    "lint" : "oxlint --config .oxlintrc.json --type-aware",
+    "type-check" : "tsc --build && tsc -p src\/lib\/shared\/tsconfig.json && tsc -p src\/lib\/dom\/tsconfig.json && tsc -p src\/lib\/worker\/tsconfig.json",
+    "\/\/" : "All scripts here are overwritten for the open source release. Edit public_repo_skeleton\/package.overlay.json5 if you need to edit scripts part of the OSS release.",
+    "lint:report" : "oxlint --config .oxlintrc.json --type-aware -f json"
+  },
   "repository" : {
 
   },
-  "private" : true,
-  "name" : "batch-webpush-sdk"
+  "main" : "index.js",
+  "engines" : {
+    "node" : "^24 || ^26"
+  },
+  "name" : "batch-webpush-sdk",
+  "version" : "5.2.1",
+  "majorVersion" : "5",
+  "private" : true
 }

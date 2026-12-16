@@ -65,6 +65,39 @@ describe("Probation Manager", () => {
     expect(mock.onExitedProbation).toHaveBeenCalledWith({ type: ProbationType.Push }, expect.anything());
   });
 
+  it("Test subscription doesn't exit profile probation again when user already logged in", async () => {
+    const probationManager = new ProbationManager(await ParameterStore.getInstance());
+    const mock = new MockedCallback();
+
+    // Simulate user login, then subscription
+    await probationManager.onUserLoggedIn();
+    await Delay(100);
+    LocalEventBus.emit(LocalSDKEvent.SubscriptionChanged, { subscribed: true, permission: Permission.Granted }, false);
+    await Delay(100);
+
+    expect(await probationManager.isInProfileProbation()).toBe(false);
+    expect(await probationManager.isInPushProbation()).toBe(false);
+    expect(mock.onExitedProbation).toHaveBeenCalledTimes(2);
+    expect(mock.onExitedProbation).toHaveBeenNthCalledWith(1, { type: ProbationType.Profile }, expect.anything());
+    expect(mock.onExitedProbation).toHaveBeenNthCalledWith(2, { type: ProbationType.Push }, expect.anything());
+  });
+
+  it("Test subscription doesn't exit profile probation when user was logged in on init", async () => {
+    const parameterStore = await ParameterStore.getInstance();
+    await parameterStore.setParameterValue(keysByProvider.profile.CustomIdentifier, "test_custom_identifier");
+    const probationManager = new ProbationManager(parameterStore);
+    const mock = new MockedCallback();
+    await Delay(100);
+    expect(await probationManager.isInProfileProbation()).toBe(false);
+
+    LocalEventBus.emit(LocalSDKEvent.SubscriptionChanged, { subscribed: true, permission: Permission.Granted }, false);
+    await Delay(100);
+
+    expect(await probationManager.isInPushProbation()).toBe(false);
+    expect(mock.onExitedProbation).toHaveBeenCalledTimes(1);
+    expect(mock.onExitedProbation).toHaveBeenCalledWith({ type: ProbationType.Push }, expect.anything());
+  });
+
   it("Test out of profile probation on init when subscription already exists", async () => {
     const parameterStore = await ParameterStore.getInstance();
     await parameterStore.setParameterValue(keysByProvider.profile.Subscription, { endpoint: "https://example.com/push" });

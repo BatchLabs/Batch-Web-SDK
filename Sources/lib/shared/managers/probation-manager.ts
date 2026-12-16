@@ -18,6 +18,26 @@ const probationDBKeyBinder = {
   [ProbationType.Profile]: ProfileKeys.ProfileProbation,
 };
 
+/**
+ * Tracks the two probations of the installation. Every installation starts in both, and never goes back once out.
+ *
+ * - Push probation: the user never subscribed to push notifications on this browser.
+ *   While in it, the install data is not sent to the server (MEP compat) and public events are flagged as in probation.
+ * - Profile probation: the user never logged in and never subscribed.
+ *   Exiting it migrates the install data to the profile.
+ *
+ * Push takes priority over profile: exiting push probation also exits profile probation,
+ * but logging in only exits profile probation, as it doesn't make the user reachable by push.
+ *
+ * The user exits a probation:
+ * - on init, without emitting any event: a stored custom ID exits profile probation,
+ *   a stored subscription exits both.
+ * - on login: exits profile probation and emits ExitedProbation for it.
+ * - on first subscription: exits push probation, then profile probation if still in it,
+ *   emitting ExitedProbation for each probation exited.
+ *
+ * ExitedProbation must only be emitted once per probation: each one triggers a data send.
+ */
 export class ProbationManager {
   private parameterStore: ParameterStore;
 
@@ -127,9 +147,12 @@ export class ProbationManager {
       this.triggerLocalEventExitedProbation(ProbationType.Push);
       Log.debug(logModuleName, "exited push probation");
 
-      // In this case we take out of probation for profile too
-      await this.takeOutOfProbationFor(ProbationType.Profile);
-      this.triggerLocalEventExitedProbation(ProbationType.Profile);
+      // In this case we take out of probation for profile too, unless the user already logged in.
+      // Exiting it again would migrate the install data to the logged-in profile a second time.
+      if (await this.isInProfileProbation()) {
+        await this.takeOutOfProbationFor(ProbationType.Profile);
+        this.triggerLocalEventExitedProbation(ProbationType.Profile);
+      }
     }
     return;
   }
